@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rack System Manager</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #f0f0f0; }
+    .nav-bar { display: flex; gap: 10px; margin-bottom: 20px; justify-content: center; }
+    .nav-bar button { padding: 10px 20px; background: #4CAF50; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    .nav-bar button:hover { background: #45a049; }
+    .rack-container { display: none; margin-bottom: 40px; }
+    .rack-container.active { display: block; }
+    .title { font-size: 20px; margin-bottom: 10px; text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; justify-content: center; }
+    .square { width: 70px; height: 70px; background: #4CAF50; color: white; display: flex; align-items: center; justify-content: center; border-radius: 8px; cursor: pointer; }
+    .popup { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.3); display: none; z-index: 1000; width: 360px; }
+    .popup-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+    .popup-square { background: #4CAF50; color: white; font-size: 11px; padding: 4px; border-radius: 6px; text-align: center; cursor: pointer; white-space: pre-line; }
+    .popup-square.active { background: #FFD700; color: black; }
+    .input-container { display: flex; flex-direction: column; gap: 8px; }
+    input { padding: 6px; font-size: 14px; }
+    button { padding: 8px; font-size: 14px; border: none; border-radius: 4px; background: #4CAF50; color: white; cursor: pointer; }
+    button:hover { background: #45a049; }
+  </style>
+</head>
+<body>
+  <div class="nav-bar" id="navBar"></div>
+  <div id="racks"></div>
+
+  <div class="popup" id="popup">
+    <div class="popup-grid" id="popupGrid"></div>
+    <div class="input-container">
+      <input type="text" id="manualData" placeholder="Enter data" />
+      <button onclick="addData()">Add</button>
+      <button onclick="removeData()">Remove</button>
+      <button onclick="closePopup()">Close</button>
+      <button onclick="exportToCSV()">Export CSV</button>
+    </div>
+  </div>
+
+  <script>
+    const navBar = document.getElementById('navBar');
+    const racksContainer = document.getElementById('racks');
+    const popup = document.getElementById('popup');
+    const popupGrid = document.getElementById('popupGrid');
+    let selectedSquare = null;
+    let rackData = JSON.parse(localStorage.getItem('rackData')) || {};
+
+    function createRack(rackNumber) {
+      const button = document.createElement('button');
+      button.textContent = `Rack ${rackNumber}`;
+      button.onclick = () => showRack(rackNumber);
+      navBar.appendChild(button);
+
+      const container = document.createElement('div');
+      container.className = 'rack-container';
+      container.id = `rack-${rackNumber}`;
+
+      const title = document.createElement('div');
+      title.className = 'title';
+      title.textContent = `Rack ${rackNumber}`;
+      container.appendChild(title);
+
+      const grid = document.createElement('div');
+      grid.className = 'grid';
+
+      for (let i = 1; i <= 18; i++) {
+        const div = document.createElement('div');
+        div.className = 'square';
+        div.textContent = `Line ${i}`;
+        div.onclick = () => openPopup(`Rack ${rackNumber}/Line ${i}`);
+        grid.appendChild(div);
+      }
+
+      container.appendChild(grid);
+      racksContainer.appendChild(container);
+    }
+
+    function showRack(rackNumber) {
+      document.querySelectorAll('.rack-container').forEach(r => r.classList.remove('active'));
+      document.getElementById(`rack-${rackNumber}`).classList.add('active');
+    }
+
+    function openPopup(prefix) {
+      popup.style.display = 'block';
+      popupGrid.innerHTML = '';
+      selectedSquare = null;
+
+      for (let i = 1; i <= 13; i++) {
+        const key = `${prefix}/${i}`;
+        const div = document.createElement('div');
+        div.className = 'popup-square';
+        div.setAttribute('data-tooltip', key);
+        const entry = rackData[key];
+        if (entry?.data) {
+          div.textContent = `${key}\n${entry.data}\n${entry.added}`;
+          div.classList.add('active');
+        } else {
+          div.textContent = key;
+        }
+        div.onclick = () => {
+          if (selectedSquare) selectedSquare.classList.remove('selected');
+          selectedSquare = div;
+          div.classList.add('selected');
+        };
+        popupGrid.appendChild(div);
+      }
+    }
+
+    function closePopup() {
+      popup.style.display = 'none';
+    }
+
+    function addData() {
+      const data = document.getElementById('manualData').value;
+      if (!selectedSquare) return alert("Select a square first.");
+      const key = selectedSquare.getAttribute('data-tooltip');
+      const timestamp = new Date().toLocaleString();
+      rackData[key] = { data, added: timestamp, removed: null };
+      selectedSquare.textContent = `${key}\n${data}\n${timestamp}`;
+      selectedSquare.classList.add('active');
+      localStorage.setItem('rackData', JSON.stringify(rackData));
+    }
+
+    function removeData() {
+      if (!selectedSquare) return alert("Select a square first.");
+      const key = selectedSquare.getAttribute('data-tooltip');
+      const timestamp = new Date().toLocaleString();
+      if (rackData[key]) {
+        rackData[key].removed = timestamp;
+        delete rackData[key].data;
+        delete rackData[key].added;
+        selectedSquare.textContent = key;
+        selectedSquare.classList.remove('active');
+        localStorage.setItem('rackData', JSON.stringify(rackData));
+      }
+    }
+
+    function exportToCSV() {
+      let csv = "Line,Data,Added,Removed\n";
+      for (const key in rackData) {
+        const entry = rackData[key];
+        csv += `"${key}","${entry.data || ""}","${entry.added || ""}","${entry.removed || ""}"\n`;
+      }
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'rack_tracking.csv';
+      a.click();
+    }
+
+    // Initialize racks
+    for (let r = 1; r <= 5; r++) createRack(r);
+    showRack(1); // Show Rack 1 by default
+  </script>
+</body>
+</html>
